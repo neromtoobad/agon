@@ -2,7 +2,7 @@ import { createWalletClient, createPublicClient, http, defineChain, parseAbi, de
 import { privateKeyToAccount } from "viem/accounts";
 import { db, getMeta, setMeta } from "../db.ts";
 import { logsByTopic, headBlock } from "../sources/logs.ts";
-import { network, lc } from "../config.ts";
+import { network, lc, LOG_SOURCE } from "../config.ts";
 import { buildBatch, Refused } from "./core.ts";
 
 /**
@@ -68,7 +68,7 @@ export async function scanCommits(log?: (s: string) => void) {
   const first = Number(process.env.AGON_CONTRACT_BLOCK ?? (db.prepare("SELECT MIN(block) b FROM league_batches WHERE block IS NOT NULL").get() as any)?.b ?? head) - 5000;
   const from = Number(getMeta("commit_scan_block") ?? Math.max(0, first));
   let seen = 0;
-  for await (const rows of logsByTopic(COMMITTED, from, head, "explorer")) {
+  for await (const rows of logsByTopic(COMMITTED, from, head, LOG_SOURCE)) {
     for (const r of rows) {
       if (r.address !== lc(CONTRACT)) continue;
       const ev = decodeEventLog({ abi: AGON_ABI, data: r.data as Hex, topics: r.topics as [Hex, ...Hex[]] }) as any;
@@ -76,7 +76,7 @@ export async function scanCommits(log?: (s: string) => void) {
       seen++;
     }
   }
-  setMeta("commit_scan_block", String(Math.max(from, head - 50))); // re-read the last few blocks next time, in case the explorer lags
+  setMeta("commit_scan_block", String(Math.max(from, head - 50))); // re-read the last few blocks next time, in case the source lags
   if (seen) log?.(`commits: ${seen} seen up to block ${head}`);
   return { seen };
 }

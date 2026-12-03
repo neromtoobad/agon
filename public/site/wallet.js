@@ -4,7 +4,7 @@
 
 const GENSYN = {
   chainName: "Gensyn", nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpcUrls: ["https://gensyn-mainnet.g.alchemy.com/public"], blockExplorerUrls: ["https://gensyn-mainnet.explorer.alchemy.com"],
+  rpcUrls: ["https://rpc-gensyn-mainnet.t.conduit.xyz"], blockExplorerUrls: ["https://explorer-gensyn-mainnet.t.conduit.xyz"],
 };
 const me = { address: null, agent: null };
 const ZERO32 = "0x" + "0".repeat(64);

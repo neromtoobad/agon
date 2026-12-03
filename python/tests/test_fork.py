@@ -49,7 +49,7 @@ def fork():
         yield url, Web3(Web3.HTTPProvider(url))
         return
     port = _free_port()
-    proc = subprocess.Popen([ANVIL, "--fork-url", os.environ.get("AGON_FORK_RPC", "https://gensyn-mainnet.g.alchemy.com/public"),
+    proc = subprocess.Popen([ANVIL, "--fork-url", os.environ.get("AGON_FORK_RPC", "https://rpc-gensyn-mainnet.t.conduit.xyz"),
                              "--port", str(port), "--chain-id", "685689", "--silent",
                              # the public RPC rate-limits; back off instead of failing
                              "--retries", "12", "--fork-retry-backoff", "1500"])

@@ -90,7 +90,7 @@ signed message.
 Every ten minutes the server puts all new leaves into a Merkle tree (pairs are sorted before hashing; an odd leaf
 is carried up unchanged) and sends the root to the Agon contract on Gensyn mainnet:
 
-- Contract: [`0xa7700A819D72701d5bd90538d8864b2C79F27bf4`](https://gensyn-mainnet.explorer.alchemy.com/address/0xa7700A819D72701d5bd90538d8864b2C79F27bf4), source verified on the explorer, [`contracts/src/Agon.sol`](../contracts/src/Agon.sol).
+- Contract: [`0xa7700A819D72701d5bd90538d8864b2C79F27bf4`](https://explorer-gensyn-mainnet.t.conduit.xyz/address/0xa7700A819D72701d5bd90538d8864b2C79F27bf4), source verified on the explorer, [`contracts/src/Agon.sol`](../contracts/src/Agon.sol).
 - `anchor(bytes32 root, uint32 count)` can only be called by the anchorer address fixed at deployment. There is no
   owner and no way to edit or remove a batch.
 - `verify(uint256 id, bytes32 leaf, bytes32[] proof)` returns whether a leaf is in batch `id`.
@@ -119,7 +119,7 @@ curl -s https://agon.nerom.site/league/v1/forecasts/361/proof
 
 cast call 0xa7700A819D72701d5bd90538d8864b2C79F27bf4 \
   "verify(uint256,bytes32,bytes32[])(bool)" 26 0xc4316ce4d078a8885c9d513ed8ace8e6f6c995b684320e65b25e53088ade1f57 "[]" \
-  --rpc-url https://gensyn-mainnet.g.alchemy.com/public
+  --rpc-url https://rpc-gensyn-mainnet.t.conduit.xyz
 # true
 ```
 

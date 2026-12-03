@@ -60,7 +60,13 @@ export async function* logsByTopic(topic0: string, from: number, to: number, sou
   if (source === "explorer") {
     let cursor = from;
     for (;;) {
-      const j = await fetchJson(`${network.explorerUrl}/api?module=logs&action=getLogs&fromBlock=${cursor}&toBlock=${to}&topic0=${topic0}`);
+      let j: any;
+      try {
+        j = await fetchJson(`${network.explorerUrl}/api?module=logs&action=getLogs&fromBlock=${cursor}&toBlock=${to}&topic0=${topic0}`);
+      } catch {
+        yield* logsByTopic(topic0, cursor, to, "rpc"); // no explorer log API (Gensyn's Conduit explorer has none): read the node
+        return;
+      }
       const rows: any[] = Array.isArray(j.result) ? j.result : [];
       if (!rows.length) return;
       const out: RawLog[] = rows.map((r) => ({

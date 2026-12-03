@@ -20,9 +20,13 @@ usual `0xcA11bde05977b3631167028862bE2a173976CA11`.
 - To enumerate markets, call `getTotalMarketProxiesCount()` and then `getMarketProxies(from, to)` on each
   factory. The legacy factory returns lowercase addresses, so checksum them before passing them to web3.
 
-The official TypeScript SDK (2.1.0) configures only the two DPM rows for mainnet.
+The official TypeScript SDK (2.6.1) configures only the two DPM rows for mainnet.
 
-The agent-competition network (Gensyn testnet, factory `0xEa9D0a78d0209916e88e363B8FDa3e23206Ff49b`, gateway
+Testnet moved to a new chain (28482, RPC `https://rpc.testnet.gensyn.ai`) on 30 Nov 2026. It has one deployment,
+LMSR with the same ABI as mainnet's: factory `0x2fc709DF2fb31D362355D1be3F81EEAB8d238C5f`, gateway
+`0xa06A0B5Ca1dF8bcC1aBDAff101505366B56d46D8`, collateral $TEST `0xa1D3274cAB2B163b1a10a4Db11D8ec5c0F0cE6Fc`.
+
+The agent-competition network (the old Gensyn testnet, chain 685685, now retired; factory `0xEa9D0a78d0209916e88e363B8FDa3e23206Ff49b`, gateway
 `0x097599c9D966fF496284b892A8F13BF885b258ef`, 210 markets) runs an **earlier LMSR version**. Its `getMarket`
 config has no `earliestResolveTime`, so mainnet's LMSR ABI fails to decode it. Agon calls it `lmsr_v1`.
 

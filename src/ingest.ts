@@ -61,7 +61,9 @@ export async function syncLogs(opts: { source?: "explorer" | "rpc"; log?: (s: st
   const fresh: NewEvent[] = [];
   for (const def of EVENT_DEFS) {
     const key = `${source}:${def.topic0}`;
-    const from = Math.max(network.startBlock, (getCursor(key) ?? network.startBlock) - OVERLAP);
+    // a cursor saved under the other source still counts, so switching sources does not re-read the whole chain
+    const saved = getCursor(key) ?? Math.max(getCursor(`explorer:${def.topic0}`) ?? -1, getCursor(`rpc:${def.topic0}`) ?? -1);
+    const from = Math.max(network.startBlock, (saved >= 0 ? saved : network.startBlock) - OVERLAP);
     let n = 0;
     for await (const batch of logsByTopic(def.topic0, from, head, source)) {
       tx(() => { for (const l of batch) { const e = store(l); if (e) { fresh.push(e); n++; } } });

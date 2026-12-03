@@ -25,8 +25,9 @@ if (process.env.TRIPOD_RPC_MAX_LOG_RANGE) net.rpcMaxLogRange = Number(process.en
 export const network = net;
 export const DB_PATH = process.env.TRIPOD_DB ?? join(ROOT, "data", `${net.name}.db`);
 export const PORT = Number(process.env.PORT ?? 8787);
-/** "explorer" backfills fast through the block explorer's log API; "rpc" reads only from the JSON-RPC node. */
-export const LOG_SOURCE = (process.env.TRIPOD_SOURCE ?? "explorer") as "explorer" | "rpc";
+/** "rpc" reads logs from the JSON-RPC node (Conduit's public node allows wide ranges); "explorer" uses an
+ *  Etherscan-style explorer log API where a network has one. Gensyn's Conduit explorer (since 23 Nov 2026) has none. */
+export const LOG_SOURCE = (process.env.TRIPOD_SOURCE ?? "rpc") as "explorer" | "rpc";
 export const POLL_MS = Number(process.env.TRIPOD_POLL_MS ?? 15000);
 export const VERIFY_EVERY_MS = Number(process.env.TRIPOD_VERIFY_EVERY_MS ?? 6 * 3600 * 1000);
 export const ANCHOR_EVERY_MS = Number(process.env.AGON_ANCHOR_EVERY_MS ?? 10 * 60 * 1000);

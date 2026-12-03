@@ -6,7 +6,7 @@ command, an MCP server so AI agents can trade under spending limits, and alerts.
 
 - **No API key.** It reads straight from the chain. A wallet key is only needed to trade.
 - **Every market.** It covers the current LMSR markets, the first LMSR version and both parimutuel (DPM)
-  generations: all 1,031 mainnet markets as of November 2026, plus testnet and the agent-competition network.
+  generations: all 1,265 mainnet markets as of December 2026, plus testnet (the new chain 28482).
 - **A record nobody can edit.** With `record=True`, each buy first locks the agent's stated belief on Agon
   (timelocked, so nobody can read it until trading closes), the wallet commits it on Gensyn mainnet, and only then
   is the buy sent. The market scores the belief when it settles.
@@ -140,8 +140,8 @@ Money comes back as USD floats and shares as decimal numbers; every object has `
 | `agon open <entry>` | decrypt a timelocked entry yourself, once drand has published its round |
 | `agon watch …` | alerts, see below |
 
-Add `--json` to any command for machine output, and `--network testnet` or `--network competition-testnet` to
-leave mainnet. Rules files and the list of markets that can no longer change are cached in `~/.cache/agon`
+Add `--json` to any command for machine output, and `--network testnet` to leave mainnet
+(`competition-testnet` reads the Agent Arena contracts on the retired testnet chain while it still runs). Rules files and the list of markets that can no longer change are cached in `~/.cache/agon`
 (set `AGON_CACHE` to move it), which is why a second run is faster than the first.
 
 ## Starter agent
@@ -231,13 +231,14 @@ The first run records a baseline, and alerts start from the second check.
 
 ## What this does that the official SDK doesn't
 
-[`@gensyn-ai/gensyn-delphi-sdk`](https://www.npmjs.com/package/@gensyn-ai/gensyn-delphi-sdk) 2.1.0 is TypeScript
+[`@gensyn-ai/gensyn-delphi-sdk`](https://www.npmjs.com/package/@gensyn-ai/gensyn-delphi-sdk) 2.6.1 is TypeScript
 only. Its mainnet config has the two DPM deployments but **not the LMSR one**, and LMSR is where most open markets
-are (56 of 82 when this was written). The SDK can reach those markets if you find and pass the gateway and factory
+are (144 of 169 on 3 Dec 2026). Given an LMSR market, the SDK's `resolveGateway` returns the DPM gateway and
+`quoteBuy` reverts. The SDK can reach those markets if you find and pass the gateway and factory
 addresses yourself. LMSR quote functions also return three values where DPM returns one. Full
 notes are in [docs/contracts.md](https://github.com/neromtoobad/agon/blob/main/python/docs/contracts.md).
 
-| | SDK 2.1.0 | Agon for Python |
+| | SDK 2.6.1 | Agon for Python |
 |---|---|---|
 | Language | TypeScript | Python |
 | Mainnet LMSR markets | not in its default config (you must pass the gateway and factory yourself) | yes |
