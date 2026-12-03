@@ -83,6 +83,7 @@ class Delphi:
         self._meta: dict[str, tuple[Optional[dict], Optional[bool]]] = {}
         self._http = httpx.Client(timeout=20, follow_redirects=True, headers={"User-Agent": "agon"})
         self.recorder = None
+        self._evidence = None                       # agon.evidence.EvidenceClient, made on first use
         self.record_mode = "off"
         if record:
             if not self.account:
@@ -506,7 +507,7 @@ class Delphi:
                 "edge": round(mine - theirs, 4) if theirs is not None else None, "sealed_until": e.sealed_until,
                 "timelocked": e.timelocked, "record_url": e.url, "proof_url": e.proof_url}
 
-    def _commit_entry(self, rec: dict) -> dict:
+    def _commit_entry(self, rec: dict, action: str = "traded") -> dict:
         """Put the entry's leaf on chain from the trading wallet, before the buy. Raises (so nothing is traded)
         unless record="try"."""
         from .recorder import AGON_ABI, AGON_CONTRACT, RecorderError
@@ -516,8 +517,8 @@ class Delphi:
         except Exception as err:  # noqa: BLE001 - any failure here means the belief is not on chain before the trade
             if self.record_mode == "try":
                 return {"commit_error": str(err)}
-            raise DelphiError(f"not traded: the entry was logged but could not be committed on chain ({err}); "
-                              "pass commit=False to trade without the on-chain commit") from None
+            raise DelphiError(f"not {action}: the entry was logged but could not be committed on chain ({err}); "
+                              "pass commit=False to skip the on-chain commit") from None
         h = "0x" + r["transactionHash"].hex().removeprefix("0x")
         try:
             self.recorder.report_commit(rec["entry"], h)
@@ -536,6 +537,73 @@ class Delphi:
             return self.recorder.log(m, belief, reasoning, public=public, timelock=self.timelock and not public)
         except RecorderError as err:
             raise DelphiError(f"not recorded: {err}") from None
+
+    # ------------------------------------------------------------------ evidence
+
+    @property
+    def evidence(self):
+        """Delphi's evidence API (``agon.evidence.EvidenceClient``), made from ``DELPHI_API_ACCESS_KEY`` on first
+        use. Assign your own client to use another key."""
+        if self._evidence is None:
+            from .evidence import EvidenceClient
+            self._evidence = EvidenceClient()
+        return self._evidence
+
+    @evidence.setter
+    def evidence(self, client) -> None:
+        self._evidence = client
+
+    def submit_evidence(self, market: str | Market, *, note: str | None = None, links: list[str] | tuple = (),
+                        files: list | tuple = (), belief=None, reasoning: str | None = None, public: bool = False,
+                        wait: bool = False, idempotency_key: str | None = None) -> dict:
+        """Send evidence on ``market`` to Delphi's judge, and (with ``belief``) record what the agent believes first.
+
+        With ``belief`` (needs ``record=True``), in this order:
+        1. the belief is signed by the wallet and logged on Agon, with the evidence's fingerprint
+           (``agon.evidence.fingerprint``) in its signed reasoning, timelocked like any entry unless ``public``;
+        2. with commits on (the default), the wallet puts the entry's leaf on chain, so block order shows the
+           belief came before the evidence;
+        3. the evidence is submitted. If 1 or 2 fails nothing is submitted (unless ``record="try"``).
+
+        Without ``belief`` it is a plain submit. ``wait=True`` polls until the judge has ruled.
+        Returns ``{"submission": ..., "fingerprint": "sha256:...", "record": {...} or None}``. If the submit itself
+        fails after the belief was logged, the ``EvidenceError`` carries that entry as ``.record``."""
+        from .evidence import EvidenceError, _read_file, fingerprint
+        m = market if isinstance(market, Market) else None
+        address = m.address if m else str(market)
+        blobs = [_read_file(f) for f in files]
+        links = list(links)
+        fp = fingerprint(note, links, [b for _, b, _ in blobs])
+        rec = None
+        if belief is not None:
+            if not self.recorder:
+                raise DelphiError("a belief with evidence needs Delphi(record=True, private_key=...)")
+            m = m or self.market(address, with_rules=False)
+            parts = ([f"a note of {len(note)} characters"] if note else []) + \
+                    ([f"{len(links)} link{'s' * (len(links) != 1)}"] if links else []) + \
+                    ([f"{len(blobs)} file{'s' * (len(blobs) != 1)}"] if blobs else [])
+            text = f"Evidence sent to Delphi with this belief: {fp} ({', '.join(parts)})."
+            if reasoning:
+                text += "\n\n" + reasoning
+            from .recorder import RecorderError, belief_vector
+            try:
+                e = self.recorder.log(m, belief_vector(m, belief), text, public=public, timelock=self.timelock and not public)
+                rec = {"logged": True, "entry": e.id, "leaf": e.leaf, "sealed_until": e.sealed_until,
+                       "timelocked": e.timelocked, "record_url": e.url, "proof_url": e.proof_url}
+            except (RecorderError, ValueError) as err:
+                if self.record_mode != "try":
+                    raise DelphiError(f"not submitted: the belief could not be recorded ({err})") from None
+                rec = {"logged": False, "error": str(err)}
+            if rec.get("logged") and self.commit:
+                rec.update(self._commit_entry(rec, action="submitted"))
+        try:
+            s = self.evidence._submit(market=address, note=note, links=links, files=blobs, idempotency_key=idempotency_key)
+            if wait and s.get("id") and s.get("status") not in ("rejected",):
+                s = self.evidence.wait(s["id"])
+        except EvidenceError as err:
+            err.record = rec  # type: ignore[attr-defined]
+            raise
+        return {"submission": s, "fingerprint": fp, "record": rec}
 
     def sell(self, market: str | Market, outcome: int | str, shares: float | None = None, *,
              max_slippage: float = 0.02) -> Trade:

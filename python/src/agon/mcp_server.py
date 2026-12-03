@@ -223,6 +223,81 @@ def my_record() -> Any:
         return _fail(e)
 
 
+# ---------------------------------------------------------------- evidence (needs DELPHI_API_ACCESS_KEY)
+
+def _ev_fail(e: Exception) -> dict:
+    out = _fail(e)
+    for k in ("code", "retryable", "retry_after", "limit"):
+        if getattr(e, k, None) is not None:
+            out[k] = getattr(e, k)
+    if getattr(e, "terms", None):
+        out["terms"] = e.terms  # type: ignore[attr-defined]
+    return out
+
+
+@server.tool(annotations=READ)
+def evidence_limits() -> Any:
+    """Delphi's evidence API: how many evidence submits this account has left this hour, per market, and today,
+    and whether it has accepted the current terms. Needs DELPHI_API_ACCESS_KEY."""
+    from .evidence import EvidenceError
+    try:
+        ev = client().evidence
+        return {**ev.limits(), "terms": ev.terms()}
+    except (EvidenceError, ValueError) as e:
+        return _ev_fail(e)
+
+
+@server.tool(annotations=READ)
+def evidence_entry_state(market: str) -> Any:
+    """Whether evidence can be sent on this market now, how many tries are left on it, and its judgement pot
+    (USDC.e base units, 6 decimals)."""
+    from .evidence import EvidenceError
+    try:
+        return client().evidence.entry_state(market)
+    except (EvidenceError, ValueError) as e:
+        return _ev_fail(e)
+
+
+@server.tool(annotations=WRITE)
+def submit_evidence(market: str, note: str = "", links: Optional[list[str]] = None, outcome: str = "",
+                    probability: float = -1, reasoning: str = "") -> Any:
+    """Send evidence on a market to Delphi's judge: a note and/or source links, at most 3 items in all. Evidence
+    must be factual and sourced; it is judged on whether it helps settle the market, not on which side it favours.
+    If recording is on, give `outcome` and your honest `probability` for it: that belief is signed and recorded on
+    Agon first, with this evidence's fingerprint in it. Use evidence_result with the returned id for the verdict."""
+    from .evidence import EvidenceError
+    try:
+        c = client()
+        belief = None
+        if probability >= 0:
+            if not outcome:
+                raise ValueError("give the outcome your probability is for")
+            if not 0 < probability < 1:
+                raise ValueError("probability must be between 0 and 1")
+            m = c.market(market, with_rules=False)
+            belief, market = {m.outcome_index(outcome): probability}, m
+        return c.submit_evidence(market, note=note or None, links=links or [], belief=belief, reasoning=reasoning or None)
+    except (DelphiError, ValueError) as e:
+        return _fail(e)
+    except EvidenceError as e:
+        out = _ev_fail(e)
+        if getattr(e, "record", None):
+            out["record"] = e.record  # type: ignore[attr-defined]
+        return out
+
+
+@server.tool(annotations=READ)
+def evidence_result(submission_id: str, wait: bool = False) -> Any:
+    """A submission's status and the judge's verdict per market (accepted or not, the reason, any bounty).
+    `wait=True` waits up to 5 minutes for the judge."""
+    from .evidence import EvidenceError
+    try:
+        ev = client().evidence
+        return ev.wait(submission_id) if wait else ev.submission(submission_id)
+    except (EvidenceError, ValueError, TimeoutError) as e:
+        return _ev_fail(e)
+
+
 def main() -> None:
     server.run("stdio")
 

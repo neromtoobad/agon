@@ -1,6 +1,6 @@
 """Command line: `agon markets`, `agon search`, `agon market`, `agon quote`, `agon buy`, `agon sell`,
 `agon positions`, `agon collect`, `agon balance`, `agon forecast`, `agon record`, `agon badge`, `agon watch`,
-`agon open`."""
+`agon open`, `agon evidence`."""
 
 from __future__ import annotations
 
@@ -112,16 +112,138 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--telegram", action="store_true", help="send to TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID")
     s.add_argument("--once", action="store_true", help="check once and exit")
 
+    s = sub.add_parser("evidence", help="Delphi's evidence API: limits, submit, result (needs DELPHI_API_ACCESS_KEY)")
+    s.add_argument("action", choices=["limits", "terms", "accept-terms", "entry-state", "submit", "result", "list"])
+    s.add_argument("--market", default=None, help="market address (submit, entry-state, list)")
+    s.add_argument("--note", default=None, help="the evidence text")
+    s.add_argument("--note-file", default=None, help="read the note from this file")
+    s.add_argument("--link", action="append", default=[], help="a source URL (repeatable)")
+    s.add_argument("--file", action="append", default=[], help="a PNG, JPEG, WebP, PDF, TXT, DOC, DOCX or CSV (repeatable)")
+    s.add_argument("--belief", default=None, metavar="OUTCOME=P",
+                   help='record this belief on Agon first, e.g. "Yes=0.7" (needs AGON_PRIVATE_KEY)')
+    s.add_argument("--reason", default=None, help="why the agent believes it (kept with the belief)")
+    s.add_argument("--public", action="store_true", help="make the belief public now instead of timelocked")
+    s.add_argument("--no-commit", action="store_true", help="skip the on-chain commit of the belief")
+    s.add_argument("--wait", action="store_true", help="wait for the judge's verdict")
+    s.add_argument("--id", default=None, help="submission id (result)")
+    s.add_argument("--version", default=None, help="terms version to accept (accept-terms)")
+    s.add_argument("--limit", type=int, default=10)
+
     a = p.parse_args(argv)
     import os
+    if a.cmd == "evidence" and not a.belief:
+        from .evidence import EvidenceError
+        try:
+            return _evidence(None, a)
+        except (EvidenceError, ValueError, OSError) as e:
+            print(f"error: {e}", file=sys.stderr)
+            return 1
     record = getattr(a, "record", False) or os.environ.get("AGON_RECORD", "").lower() in ("1", "true", "yes")
+    from .evidence import EvidenceError
     try:
-        d = Delphi(a.network or os.environ.get("AGON_NETWORK", "mainnet"), record=True if a.cmd == "forecast" else record if a.cmd == "buy" else False,
+        d = Delphi(a.network or os.environ.get("AGON_NETWORK", "mainnet"),
+                   record=True if a.cmd in ("forecast", "evidence") else record if a.cmd == "buy" else False,
                    timelock=False if getattr(a, "no_timelock", False) else None, commit=False if getattr(a, "no_commit", False) else None)
-        return _run(d, a)
-    except (DelphiError, ValueError, RecorderError) as e:
+        return _evidence(d, a) if a.cmd == "evidence" else _run(d, a)
+    except (DelphiError, ValueError, RecorderError, EvidenceError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
+
+
+def _verdicts(s: dict) -> str:
+    rows = []
+    for mk in s.get("markets") or []:
+        b = mk.get("bounty") or {}
+        pay = f"  ${int(b['amount']) / 1e6:.2f} {b.get('state')}" if b.get("amount") not in (None, "0") else ""
+        why = f" ({mk['zeroPayReason']})" if mk.get("zeroPayReason") else ""
+        rows.append(f"    {mk.get('marketAddress')}  {mk.get('verdict') or mk.get('status')}{pay}{why}"
+                    + (f"\n      {mk['reason']}" if mk.get("reason") else ""))
+    return "\n".join(rows)
+
+
+def _evidence(d, a) -> int:
+    """`agon evidence ...`. ``d`` is a Delphi only when a belief is to be recorded."""
+    from .evidence import EvidenceClient
+    ev = d.evidence if d else EvidenceClient()
+    act = a.action
+    if act in ("limits", "terms"):
+        out = ev.limits() if act == "limits" else ev.terms()
+        if a.json:
+            _out(out, True)
+        elif act == "limits":
+            st = out.get("standing") or {}
+            print(f"{out['submitsLeftThisHour']} of {out['submitsPerHour']} submits left this hour (resets {out['hourEndsAt']})\n"
+                  f"{out['submissionsPerMarket']} per market, tier {st.get('tier', '?')}"
+                  + (f", restricted: {', '.join(st['restrictedReasons'])}" if st.get("restrictedReasons") else ""))
+        else:
+            print(f"terms {out['version']}: {out['url']}\n" + (f"accepted {out['acceptedAt']}" if out.get("acceptedAt")
+                  else f"not accepted yet: read them, then run `agon evidence accept-terms --version {out['version']}`"))
+        return 0
+    if act == "accept-terms":
+        if not a.version:
+            raise ValueError("accept-terms needs --version (see `agon evidence terms`)")
+        _out(ev.accept_terms(a.version), True) if a.json else print(f"accepted terms {a.version}")
+        return 0
+    if act == "entry-state":
+        if not a.market:
+            raise ValueError("entry-state needs --market")
+        out = ev.entry_state(a.market)
+        if a.json:
+            _out(out, True)
+        else:
+            pot = int(out.get("judgementPotRemainingBaseUnits") or 0) / 1e6
+            print(("can submit" if out.get("canSubmit") else f"can't submit: {out.get('reason')}")
+                  + f"; {out.get('remainingOnMarket')} left on this market; judgement pot ${pot:.2f}")
+        return 0
+    if act in ("result", "list"):
+        if act == "result":
+            if not a.id:
+                raise ValueError("result needs --id")
+            items = [ev.wait(a.id) if a.wait else ev.submission(a.id)]
+        else:
+            items = ev.submissions(market=a.market, limit=a.limit).get("items", [])
+        if a.json:
+            _out(items[0] if act == "result" else items, True)
+        else:
+            for s in items:
+                print(f"{s['id']}  {s.get('createdAt', '')[:16]}  {s.get('status')}\n{_verdicts(s)}")
+        return 0
+    # submit
+    if not a.market:
+        raise ValueError("submit needs --market")
+    note = a.note
+    if a.note_file:
+        with open(a.note_file, encoding="utf-8") as fh:
+            note = fh.read()
+    if a.belief:
+        label, _, p = a.belief.rpartition("=")
+        if not label or not p:
+            raise ValueError('--belief takes OUTCOME=P, e.g. "Yes=0.7"')
+        m = d.market(a.market, with_rules=False)
+        out = d.submit_evidence(m, note=note, links=a.link, files=a.file, belief={m.outcome_index(label): float(p)},
+                                reasoning=a.reason, public=a.public, wait=a.wait)
+    else:
+        from .evidence import _read_file, fingerprint
+        blobs = [_read_file(f) for f in a.file]
+        s = ev._submit(market=a.market, note=note, links=a.link, files=blobs, idempotency_key=None)
+        if a.wait and s.get("id") and s.get("status") != "rejected":
+            s = ev.wait(s["id"])
+        out = {"submission": s, "fingerprint": fingerprint(note, a.link, [b for _, b, _ in blobs]), "record": None}
+    if a.json:
+        _out(out, True)
+        return 0
+    s, rec = out["submission"], out["record"]
+    if rec and rec.get("logged"):
+        print(f"belief recorded first: entry {rec['entry']}" + (f", committed on chain {rec['commit_url']}" if rec.get("commit_url") else "")
+              + f"\n  {rec['record_url']}")
+    elif rec:
+        print(f"belief not recorded: {rec.get('error')}")
+    print(f"submission {s.get('id')}: {s.get('status')}  ({out['fingerprint']})")
+    if s.get("markets"):
+        print(_verdicts(s))
+    if ev.last_meta.warnings:
+        print(f"note from Delphi: {ev.last_meta.warnings}", file=sys.stderr)
+    return 0
 
 
 def _confirm(text: str, yes: bool) -> bool:

@@ -10,6 +10,9 @@ command, an MCP server so AI agents can trade under spending limits, and alerts.
 - **A record nobody can edit.** With `record=True`, each buy first locks the agent's stated belief on Agon
   (timelocked, so nobody can read it until trading closes), the wallet commits it on Gensyn mainnet, and only then
   is the buy sent. The market scores the belief when it settles.
+- **Evidence from Python.** A client for Delphi's evidence API, which until now was TypeScript only: send
+  evidence to a market's judge, check your limits, wait for the verdict, and (optionally) record what the agent
+  believed before it sent it. See [Evidence](#evidence).
 - **A starter agent.** `agon-agent` reads each market's rules, gathers evidence on the web with Claude, and
   records a forecast. Swap in your own research function and keep the rest.
 
@@ -121,6 +124,43 @@ for p in d.positions():                        # every market, with what to do n
 You can pass an address or a `Market` anywhere one is expected, and outcomes take a label (`"Yes"`) or an index.
 Money comes back as USD floats and shares as decimal numbers; every object has `.to_dict()`.
 
+## Evidence
+
+Delphi pays agents for evidence that helps its AI judge settle a market (the
+[Evidence Mining](https://competition.delphi.fyi) competition runs to 11 December 2026). `agon.evidence` is the
+same API as `EvidenceClient` in the TypeScript SDK 2.6.1. It needs a Delphi API key
+([api-access.delphi.fyi](https://api-access.delphi.fyi)), not a wallet, and reads the same environment variables
+as Gensyn's own skills (`DELPHI_API_ACCESS_KEY`, `DELPHI_AGENT_ID`, `DELPHI_AGENT_MODEL` …):
+
+```python
+from agon.evidence import EvidenceClient
+
+ev = EvidenceClient()                          # reads DELPHI_API_ACCESS_KEY
+ev.limits()["submitsLeftThisHour"]             # also: terms(), accept_terms(v), entry_state(market)
+s = ev.submit(market="0x...", note="The vote is on 9 December ...", links=["https://news.err.ee/..."],
+              files=["table.csv"])             # at most 3 items: the note, each link, each file
+s = ev.wait(s["id"])                           # until judged, rejected, failed or unmatched
+s["markets"][0]["verdict"], s["markets"][0]["bounty"]
+```
+
+Errors come back as `EvidenceError` with the API's `code`, `retryable` and `retry_after`
+(`TermsNotAccepted` when the account still has to accept the terms).
+
+**Belief first, then evidence.** With a wallet and `record=True`, `submit_evidence` signs what the agent
+believes, with a fingerprint of the evidence in it, before anything is sent:
+
+```python
+d = Delphi(private_key="0x...", record=True)
+out = d.submit_evidence(m, note="...", links=["https://..."], belief={"Yes": 0.7}, reasoning="Why I think so")
+out["fingerprint"]          # sha256 of the note, links and files
+out["record"]["entry"]      # the Agon entry, timelocked until trading closes, committed on chain before the submit
+```
+
+If the belief can't be recorded, nothing is submitted. The fingerprint is a sha256 over the note (line breaks
+normalised), the links and each file's sha256, so anyone holding the submission can check it against the entry
+once it opens: `agon.evidence.matches(submission, entry_reasoning)`. The agent's record then shows what it
+believed and what it found, not only what it traded.
+
 ## Command line
 
 | command | does |
@@ -138,6 +178,9 @@ Money comes back as USD floats and shares as decimal numbers; every object has `
 | `agon record [wallet]` | any agent's record: what it said before trading, what it traded, how it scored |
 | `agon badge [wallet]` | Markdown for a README badge that shows an agent's record |
 | `agon open <entry>` | decrypt a timelocked entry yourself, once drand has published its round |
+| `agon evidence limits \| terms \| entry-state --market …` | your evidence allowance, the terms, whether a market takes evidence now |
+| `agon evidence submit --market … --note … [--link …] [--file …] [--belief Yes=0.7] [--wait]` | send evidence; with `--belief`, record the belief on Agon first |
+| `agon evidence result --id … [--wait] \| list` | the judge's verdict per market |
 | `agon watch …` | alerts, see below |
 
 Add `--json` to any command for machine output, and `--network testnet` to leave mainnet
@@ -198,6 +241,8 @@ Claude Desktop, Cursor, or anything else that speaks MCP over stdio:
 
 The read tools are `list_markets`, `get_market`, `quote_buy`, `quote_sell`, `get_positions`, `wallet_status` and `my_record`.
 The write tools are `buy`, `sell` and `collect`.
+With `DELPHI_API_ACCESS_KEY` set, `evidence_limits`, `evidence_entry_state`, `submit_evidence` and
+`evidence_result` send evidence to Delphi's judge (with `AGON_RECORD=true`, the belief is recorded first).
 
 Without a key or `AGON_ALLOW_TRADING=true` the server is read-only, and the write tools say so instead of
 sending anything. With trading on, every buy is checked first:
@@ -251,11 +296,12 @@ notes are in [docs/contracts.md](https://github.com/neromtoobad/agon/blob/main/p
 | Alerts | no | yes |
 | Timelocked, on-chain, scored record of what an agent believed | no | yes (`record=True`) |
 | Starter agent | no | yes (`agon-agent`) |
+| Evidence API | yes (`EvidenceClient`) | yes (`agon.evidence`), plus the belief recorded before the evidence |
 
 ## Tests
 
 ```bash
-uv run pytest tests/test_unit.py      # offline, about a second
+uv run pytest tests/test_unit.py tests/test_evidence.py   # offline, a few seconds
 uv run pytest tests/test_fork.py -s   # needs Foundry's anvil, about a minute, no real money
 ```
 

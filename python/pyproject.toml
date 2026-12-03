@@ -1,6 +1,6 @@
 [project]
 name = "agon-delphi"
-version = "0.4.1"
+version = "0.5.0"
 description = "Agon for Python: trade Delphi prediction markets from Python and AI agents with no API key, and keep a sealed, on-chain record of what your agent believed before each trade."
 requires-python = ">=3.10"
 readme = "README.md"
